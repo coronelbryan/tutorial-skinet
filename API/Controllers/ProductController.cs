@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Core.Entities;
+using Core.Interfaces;
 using Infrastructure.Data;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -12,25 +13,19 @@ namespace API.Controllers
 {
     [ApiController]
     [Route("api/[controller]")]
-    public class ProductsController : ControllerBase
+    public class ProductsController(IProductRepository repository) : ControllerBase
     {
-        private readonly StoreContext context;
-
-        public ProductsController(StoreContext context)
-        {
-            this.context = context;
-        }
 
         [HttpGet]
-        public async Task<ActionResult<IEnumerable<Product>>> GetProducts()
-        {            
-            return await this.context.Products.ToListAsync();            
+        public async Task<ActionResult<IEnumerable<Product>>> GetProducts(string? brand, string? type, string? sort)
+        {
+            return Ok(await repository.GetProductsAsync(brand, type, sort));
         }
 
         [HttpGet("{id}")]
         public async Task<ActionResult<Product>> GetProduct(int id)
         {
-            var product = await this.context.Products.FindAsync(id);
+            var product = await repository.GetProductByIdAsync(id);
             if (product == null)
             {
                 return NotFound();
@@ -41,43 +36,65 @@ namespace API.Controllers
         [HttpPost]
         public async Task<ActionResult<Product>> CreateProduct([FromBody] Product product)
         {
-            this.context.Products.Add(product);
-            await this.context.SaveChangesAsync();
-            return CreatedAtAction(nameof(GetProduct), new { id = product.Id }, product);
+            repository.AddProduct(product);
+            if (await repository.SaveAllAsync())
+            {
+                return CreatedAtAction(nameof(GetProduct), new { id = product.Id }, product);
+            }
+
+            return BadRequest("Problem creating product");
         }
 
         [HttpPut("{id}")]
         public async Task<IActionResult> UpdateProduct(int id, Product product)
         {
-            if (id != product.Id || await ProductExists(id) == false)
+            if (id != product.Id || !ProductExists(id))
             {
                 return BadRequest();
-            }            
+            }
 
-            this.context.Entry(product).State = EntityState.Modified;
-            await this.context.SaveChangesAsync();
+            repository.UpdateProduct(product);
+            if (await repository.SaveAllAsync())
+            {
+                return NoContent();
+            }
 
-            return NoContent();
+            return BadRequest("Problem updating product");
         }
 
         [HttpDelete("{id}")]
         public async Task<IActionResult> DeleteProduct(int id)
         {
-            var product = await this.context.Products.FindAsync(id);
+            var product = await repository.GetProductByIdAsync(id);
             if (product == null)
             {
                 return NotFound();
             }
 
-            this.context.Products.Remove(product);
-            await this.context.SaveChangesAsync();
+            repository.DeleteProduct(product);
+            if (await repository.SaveAllAsync())
+            {
+                return NoContent();
+            }
 
-            return NoContent();
+            return BadRequest("Problem deleting product");
         }
 
-        private async Task<bool> ProductExists(int id)
+        [HttpGet("brands")]
+        public async Task<ActionResult<IReadOnlyCollection<string>>> GetProductBrands()
         {
-            return await this.context.Products.AnyAsync(e => e.Id == id);
+            return Ok(await repository.GetProductBrandsAsync());
+        }
+
+        [HttpGet("types")]
+        public async Task<ActionResult<IReadOnlyCollection<string>>> GetProductTypes()
+        {
+            return Ok(await repository.GetProductTypesAsync());
+        }
+
+        private bool ProductExists(int id)
+        {
+            return repository.Exists(id);
         }
     }
 }
